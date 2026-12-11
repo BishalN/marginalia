@@ -5,17 +5,10 @@ import * as React from "react";
 import { parseClippings } from "./clippings";
 import { clearAll, readKey, writeKey } from "./db";
 import { buildLibrary } from "./library";
-import type { Book, BookProgress, Entry, Library, Stars } from "./types";
+import type { Book, Entry, Library, Progress, ReviewStatus } from "./types";
 
 const LIBRARY_KEY = "library:v1";
-const STARS_KEY = "stars:v1";
-const POSITIONS_KEY = "book-progress:v1";
-/** The first version tracked seen/kept/dropped per clipping. Kept is migrated to a star. */
-const LEGACY_KEY = "progress:v1";
-
-interface LegacyState {
-  status?: string;
-}
+const PROGRESS_KEY = "progress:v1";
 
 export interface ImportSummary {
   books: number;
@@ -27,16 +20,13 @@ interface LibraryStore {
   ready: boolean;
   error: string | null;
   library: Library | null;
-  stars: Stars;
-  positions: BookProgress;
+  progress: Progress;
   booksById: Map<string, Book>;
   entriesById: Map<string, Entry>;
   entriesByBook: Map<string, Entry[]>;
   importText: (text: string, sourceName: string) => Promise<ImportSummary>;
   importFile: (file: File) => Promise<ImportSummary>;
-  toggleStar: (entryId: string) => void;
-  savePosition: (bookId: string, cursor: number) => void;
-  resetBook: (bookId: string) => void;
+  setStatus: (entryId: string, status: ReviewStatus) => void;
   reset: () => Promise<void>;
 }
 
@@ -46,31 +36,19 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [library, setLibrary] = React.useState<Library | null>(null);
-  const [stars, setStars] = React.useState<Stars>({});
-  const [positions, setPositions] = React.useState<BookProgress>({});
+  const [progress, setProgress] = React.useState<Progress>({});
 
   React.useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const [storedLibrary, storedStars, storedPositions, legacy] = await Promise.all([
+        const [storedLibrary, storedProgress] = await Promise.all([
           readKey<Library>(LIBRARY_KEY),
-          readKey<Stars>(STARS_KEY),
-          readKey<BookProgress>(POSITIONS_KEY),
-          readKey<Record<string, LegacyState>>(LEGACY_KEY),
+          readKey<Progress>(PROGRESS_KEY),
         ]);
         if (cancelled) return;
         if (storedLibrary) setLibrary(storedLibrary);
-
-        const nextStars: Stars = storedStars ?? {};
-        if (!storedStars && legacy) {
-          // Carry the old "kept" clippings over as stars so nothing is lost.
-          for (const [entryId, state] of Object.entries(legacy)) {
-            if (state?.status === "kept") nextStars[entryId] = Date.now();
-          }
-        }
-        setStars(nextStars);
-        if (storedPositions) setPositions(storedPositions);
+        if (storedProgress) setProgress(storedProgress);
       } catch (cause) {
         if (!cancelled) setError(cause instanceof Error ? cause.message : "Could not read local storage.");
       } finally {
@@ -82,23 +60,21 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // Both stores change on every tap, so writes are batched.
-  const starsRef = React.useRef(stars);
-  starsRef.current = stars;
-  const positionsRef = React.useRef(positions);
-  positionsRef.current = positions;
+  // Progress changes on every keystroke-sized action, so writes are batched.
+  const pending = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestProgress = React.useRef(progress);
+  latestProgress.current = progress;
 
   React.useEffect(() => {
     if (!ready) return;
-    const handle = setTimeout(() => void writeKey(STARS_KEY, starsRef.current), 400);
-    return () => clearTimeout(handle);
-  }, [stars, ready]);
-
-  React.useEffect(() => {
-    if (!ready) return;
-    const handle = setTimeout(() => void writeKey(POSITIONS_KEY, positionsRef.current), 400);
-    return () => clearTimeout(handle);
-  }, [positions, ready]);
+    if (pending.current) clearTimeout(pending.current);
+    pending.current = setTimeout(() => {
+      void writeKey(PROGRESS_KEY, latestProgress.current);
+    }, 500);
+    return () => {
+      if (pending.current) clearTimeout(pending.current);
+    };
+  }, [progress, ready]);
 
   const importText = React.useCallback(async (text: string, sourceName: string) => {
     const started = performance.now();
@@ -121,43 +97,24 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     [importText],
   );
 
-  const toggleStar = React.useCallback((entryId: string) => {
-    setStars((current) => {
-      const next = { ...current };
-      if (next[entryId]) delete next[entryId];
-      else next[entryId] = Date.now();
-      return next;
-    });
-  }, []);
-
-  const savePosition = React.useCallback((bookId: string, cursor: number) => {
-    setPositions((current) => {
-      const prior = current[bookId];
-      if (prior && prior.cursor === cursor) return current;
+  const setStatus = React.useCallback((entryId: string, status: ReviewStatus) => {
+    setProgress((current) => {
+      const prior = current[entryId];
       return {
         ...current,
-        [bookId]: {
-          cursor,
-          seen: Math.max(prior?.seen ?? 0, cursor),
-          lastAt: Date.now(),
+        [entryId]: {
+          status,
+          lastSeen: Date.now(),
+          times: (prior?.times ?? 0) + (status === "seen" || status === "kept" ? 1 : 0),
         },
       };
-    });
-  }, []);
-
-  const resetBook = React.useCallback((bookId: string) => {
-    setPositions((current) => {
-      const next = { ...current };
-      delete next[bookId];
-      return next;
     });
   }, []);
 
   const reset = React.useCallback(async () => {
     await clearAll();
     setLibrary(null);
-    setStars({});
-    setPositions({});
+    setProgress({});
   }, []);
 
   const booksById = React.useMemo(
@@ -185,32 +142,26 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       ready,
       error,
       library,
-      stars,
-      positions,
+      progress,
       booksById,
       entriesById,
       entriesByBook,
       importText,
       importFile,
-      toggleStar,
-      savePosition,
-      resetBook,
+      setStatus,
       reset,
     }),
     [
       ready,
       error,
       library,
-      stars,
-      positions,
+      progress,
       booksById,
       entriesById,
       entriesByBook,
       importText,
       importFile,
-      toggleStar,
-      savePosition,
-      resetBook,
+      setStatus,
       reset,
     ],
   );

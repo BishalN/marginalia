@@ -1,58 +1,101 @@
-import type { Book, BookProgress, Library, Stars } from "./types";
+import type { Entry, Library, Progress } from "./types";
 
-export interface ReviewStats {
-  books: number;
-  started: number;
-  finished: number;
-  cardsSeen: number;
-  cards: number;
-  stars: number;
+export interface SessionOptions {
+  size: number;
+  bookId?: string;
+  now?: number;
 }
 
-export function reviewStats(library: Library | null, positions: BookProgress, stars: Stars): ReviewStats {
-  if (!library) {
-    return { books: 0, started: 0, finished: 0, cardsSeen: 0, cards: 0, stars: 0 };
+const DAY = 86_400_000;
+/** Never show more than this many cards from one book in a mixed session. */
+const PER_BOOK_CAP = 2;
+
+/**
+ * Picks what to reread.
+ *
+ * Weighting, in plain terms: something you have never seen beats something you
+ * saw last week; a note you wrote yourself beats a highlight; a book you have
+ * not opened in a while beats one you touched yesterday. Notes and highlights
+ * both stay in the mix, and a mixed session draws from many books so review
+ * does not turn into one long book.
+ */
+export function drawSession(library: Library, progress: Progress, options: SessionOptions): Entry[] {
+  const now = options.now ?? Date.now();
+  const pool = options.bookId
+    ? library.entries.filter((entry) => entry.bookId === options.bookId)
+    : library.entries;
+
+  const weighted = pool
+    .filter((entry) => progress[entry.id]?.status !== "dropped")
+    .map((entry) => {
+      const state = progress[entry.id];
+      const lastSeen = state?.lastSeen ?? null;
+      const age = lastSeen === null ? 365 : Math.min((now - lastSeen) / DAY, 365);
+      const freshness = Math.min(age / 30, 3);
+      const unseen = lastSeen === null ? 1.6 : 1;
+      const kindWeight = entry.kind === "note" ? 1.25 : 1;
+      return { entry, weight: Math.max(freshness, 0.05) * unseen * kindWeight };
+    });
+
+  const picked: Entry[] = [];
+  const perBook = new Map<string, number>();
+  const cap = options.bookId ? Number.POSITIVE_INFINITY : PER_BOOK_CAP;
+
+  while (picked.length < options.size && weighted.length > 0) {
+    const eligible = weighted.filter(
+      (candidate) => (perBook.get(candidate.entry.bookId) ?? 0) < cap,
+    );
+    if (eligible.length === 0) break;
+
+    const total = eligible.reduce((sum, candidate) => sum + candidate.weight, 0);
+    let ticket = Math.random() * total;
+    let chosen = eligible[eligible.length - 1];
+    for (const candidate of eligible) {
+      ticket -= candidate.weight;
+      if (ticket <= 0) {
+        chosen = candidate;
+        break;
+      }
+    }
+
+    picked.push(chosen.entry);
+    perBook.set(chosen.entry.bookId, (perBook.get(chosen.entry.bookId) ?? 0) + 1);
+    weighted.splice(weighted.indexOf(chosen), 1);
   }
-  let started = 0;
-  let finished = 0;
-  let cardsSeen = 0;
-  for (const book of library.books) {
-    const position = positions[book.id];
-    const total = book.highlights + book.notes;
-    if (!position) continue;
-    started += 1;
-    cardsSeen += Math.min(position.cursor, total);
-    if (position.cursor >= total - 1 && total > 0) finished += 1;
+
+  return picked;
+}
+
+export interface LibraryStats {
+  books: number;
+  highlights: number;
+  notes: number;
+  kept: number;
+  reviewed: number;
+  remaining: number;
+}
+
+export function libraryStats(library: Library | null, progress: Progress): LibraryStats {
+  if (!library) return { books: 0, highlights: 0, notes: 0, kept: 0, reviewed: 0, remaining: 0 };
+  let highlights = 0;
+  let notes = 0;
+  for (const entry of library.entries) {
+    if (entry.kind === "note") notes += 1;
+    else highlights += 1;
+  }
+  let kept = 0;
+  let reviewed = 0;
+  for (const entry of library.entries) {
+    const state = progress[entry.id];
+    if (state?.status === "kept") kept += 1;
+    if (state && state.status !== "new") reviewed += 1;
   }
   return {
     books: library.books.length,
-    started,
-    finished,
-    cardsSeen,
-    cards: library.entries.length,
-    stars: Object.keys(stars).length,
+    highlights,
+    notes,
+    kept,
+    reviewed,
+    remaining: library.entries.length - reviewed,
   };
-}
-
-/**
- * The shelf you pick from. Books already in progress come first, most recently
- * opened at the top, so "continue" is always the first tile. Everything else
- * follows by how much is in it.
- */
-export function orderForReview(books: Book[], positions: BookProgress): Book[] {
-  return [...books].sort((a, b) => {
-    const left = positions[a.id];
-    const right = positions[b.id];
-    const leftActive = left && left.cursor > 0 ? left.lastAt : 0;
-    const rightActive = right && right.cursor > 0 ? right.lastAt : 0;
-    if (leftActive !== rightActive) return rightActive - leftActive;
-    return b.highlights + b.notes - (a.highlights + a.notes);
-  });
-}
-
-export function bookProgressLabel(book: Book, cursor: number): string {
-  const total = book.highlights + book.notes;
-  if (cursor <= 0) return `${total.toLocaleString()} to go`;
-  if (cursor >= total - 1) return "finished";
-  return `${Math.min(cursor + 1, total).toLocaleString()} of ${total.toLocaleString()}`;
 }
