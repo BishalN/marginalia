@@ -116,7 +116,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                     <HighlighterIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                   )}
                   <span className="min-w-0 flex-1">
-                    <span className="line-clamp-2 block">{entry.text}</span>
+                    <span className="line-clamp-2">{entry.text}</span>
                     <span className="mt-0.5 block truncate text-xs text-muted-foreground">
                       {book?.title}
                     </span>
