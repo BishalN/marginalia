@@ -1,5 +1,5 @@
-import { ReviewScreen } from "@/components/review-screen";
+import { ReviewHome } from "@/components/review-home";
 
 export default function Page() {
-  return <ReviewScreen />;
+  return <ReviewHome />;
 }

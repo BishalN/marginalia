@@ -18,11 +18,11 @@ export function EntryRow({
   highlighted?: boolean;
   showBook?: boolean;
 }) {
-  const { progress, setStatus, booksById } = useLibrary();
-  const kept = progress[entry.id]?.status === "kept";
+  const { stars, toggleStar, booksById } = useLibrary();
+  const kept = Boolean(stars[entry.id]);
   const book = booksById.get(entry.bookId);
 
-  const toggle = () => setStatus(entry.id, kept ? "seen" : "kept");
+  const toggle = () => toggleStar(entry.id);
 
   return (
     <li
@@ -58,7 +58,7 @@ export function EntryRow({
         <button
           type="button"
           onClick={toggle}
-          aria-label={kept ? "Remove from kept" : "Keep this clipping"}
+          aria-label={kept ? "Remove star" : "Star this quote"}
           aria-pressed={kept}
           className={cn(
             "-mr-1 -mt-1 shrink-0 rounded-md p-2 transition-[color,opacity,transform] duration-150 active:scale-95",

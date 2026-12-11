@@ -5,7 +5,6 @@ import Link from "next/link";
 import { SearchIcon } from "lucide-react";
 
 import { plural } from "@/lib/format";
-import { libraryStats } from "@/lib/review";
 import { useLibrary } from "@/lib/store";
 import { BookTile } from "@/components/book-tile";
 import { Button } from "@/components/ui/button";
@@ -21,11 +20,26 @@ const SORTS: { value: Sort; label: string }[] = [
 ];
 
 export function LibraryScreen() {
-  const { ready, library, progress } = useLibrary();
+  const { ready, library, stars, positions } = useLibrary();
   const [query, setQuery] = React.useState("");
   const [sort, setSort] = React.useState<Sort>("count");
 
-  const stats = React.useMemo(() => libraryStats(library, progress), [library, progress]);
+  const stats = React.useMemo(() => {
+    if (!library) return { books: 0, highlights: 0, notes: 0, kept: 0, started: 0 };
+    let highlights = 0;
+    let notes = 0;
+    for (const entry of library.entries) {
+      if (entry.kind === "note") notes += 1;
+      else highlights += 1;
+    }
+    return {
+      books: library.books.length,
+      highlights,
+      notes,
+      kept: Object.keys(stars).length,
+      started: Object.keys(positions).length,
+    };
+  }, [library, stars, positions]);
 
   const books = React.useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -75,7 +89,8 @@ export function LibraryScreen() {
         <h1 className="font-serif text-3xl tracking-tight">Library</h1>
         <p className="mt-2 text-sm text-muted-foreground">
           {plural(stats.books, "book")} · {plural(stats.highlights, "highlight")} ·{" "}
-          {plural(stats.notes, "note")} · {stats.reviewed.toLocaleString()} reviewed
+          {plural(stats.notes, "note")}
+          {stats.kept > 0 ? ` · ${plural(stats.kept, "starred quote")}` : ""}
         </p>
       </header>
 
@@ -113,7 +128,7 @@ export function LibraryScreen() {
       ) : (
         <div className="mt-6 grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
           {books.map((book, index) => (
-            <BookTile key={book.id} book={book} index={index} />
+            <BookTile key={book.id} book={book} index={index} position={positions[book.id]} />
           ))}
         </div>
       )}

@@ -1,7 +1,5 @@
 export type EntryKind = "highlight" | "note";
 
-export type ReviewStatus = "new" | "seen" | "kept" | "dropped";
-
 export interface Entry {
   id: string;
   bookId: string;
@@ -30,17 +28,14 @@ export interface Library {
   entries: Entry[];
 }
 
-export interface EntryProgress {
-  status: ReviewStatus;
-  lastSeen: number | null;
-  times: number;
+/** entryId -> when it was starred. A quote is saved or it is not. */
+export type Stars = Record<string, number>;
+
+/** bookId -> how far through that book the reader has got. */
+export interface BookPosition {
+  cursor: number;
+  seen: number;
+  lastAt: number;
 }
 
-export type Progress = Record<string, EntryProgress>;
-
-export const STATUS_LABEL: Record<ReviewStatus, string> = {
-  new: "Not reviewed yet",
-  seen: "Reviewed",
-  kept: "Kept",
-  dropped: "Let go",
-};
+export type BookProgress = Record<string, BookPosition>;

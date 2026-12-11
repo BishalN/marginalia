@@ -1,8 +1,8 @@
-import { BookScreen } from "@/components/book-screen";
+import { ReaderScreen } from "@/components/reader-screen";
 
 export const instant = false;
 
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  return <BookScreen bookId={id} />;
+  return <ReaderScreen bookId={id} />;
 }

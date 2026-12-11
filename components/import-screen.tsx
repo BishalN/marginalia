@@ -19,12 +19,12 @@ import {
 import { Separator } from "@/components/ui/separator";
 
 export function ImportScreen() {
-  const { library, progress, reset } = useLibrary();
+  const { library, stars, positions, reset } = useLibrary();
   const [confirmOpen, setConfirmOpen] = React.useState(false);
 
   const exportBackup = () => {
     if (!library) return;
-    const payload = JSON.stringify({ library, progress }, null, 2);
+    const payload = JSON.stringify({ library, stars, positions }, null, 2);
     const blob = new Blob([payload], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
@@ -56,7 +56,7 @@ export function ImportScreen() {
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
               From {library.sourceName}, imported {formatDate(library.importedAt)}. Importing again
-              replaces this library and keeps your stars and review history.
+              replaces this library and keeps your stars and where you were in each book.
             </p>
           </div>
 
